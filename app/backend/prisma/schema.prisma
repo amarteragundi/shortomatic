@@ -1,0 +1,169 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Series {
+  id                    String   @id @default(cuid())
+  name                  String
+  language              String   @default("en")
+  tone                  String   // e.g., "educational", "entertaining", "professional"
+  defaultVideoFormat    String   @default("9:16") // "9:16" | "16:9" | "1:1"
+  defaultArtStyle       String
+  defaultCaptionStyle   String
+  defaultMusicCategory  String?
+  defaultVoiceGender    String?  // "male" | "female" | null (default)
+  defaultVoiceStyle     String?  // "deep" | "happy" | "excited" | "calm" | "professional" | null (default)
+  scriptPromptTemplate  String   @default("")
+  hookRules             String?  // JSON string
+  ctaRules              String?  // JSON string
+  postingSchedule       String?  // JSON string: { "frequency": "daily", "times": [...] }
+  defaultYoutubeChannel String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  playlists             Playlist[]
+  episodes              Episode[]
+  documents             Document[]
+
+  @@index([name])
+}
+
+model Playlist {
+  id                    String   @id @default(cuid())
+  seriesId              String
+  name                  String
+  customPromptOverride  String?
+  artStyleOverride      String?
+  musicOverride         String?
+  languageOverride      String?
+  voiceOverride         String?  // JSON: { "gender": "male"|"female", "style": "deep"|"happy"|"excited"|"calm"|"professional" }
+  renderProfileOverride String?
+  // Scheduling
+  postingFrequency      String?  // "weekly" | "monthly"
+  postingDays           String?  // JSON array: [0,1,2,3,4,5,6] for weekly (0=Sunday), or [1,2,3...] for monthly dates
+  postingTime           String?  // Time of day to post (e.g., "14:00" for 2 PM)
+  isActive              Boolean  @default(true) // Whether automatic generation is enabled
+  lastGeneratedAt       DateTime? // Track when last episode was generated
+  nextPostingDate       DateTime? // Next scheduled posting date
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  series                Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  episodes              Episode[]
+
+  @@index([seriesId])
+  @@index([isActive])
+  @@index([nextPostingDate])
+}
+
+model Episode {
+  id                    String   @id @default(cuid())
+  seriesId              String
+  playlistId            String?
+  state                 String   @default("Draft") // Draft | Queued | Generating | Rendered | Scheduled | Published | Failed
+  title                 String?
+  description           String?
+  hashtags              String?
+  
+  // Script content
+  script                String?
+  hook                  String?
+  body                  String?
+  cta                   String?
+  
+  // Generated assets
+  imagePath             String?  // @deprecated - use imagePaths instead
+  imagePaths             String?  // JSON array of image paths
+  imagePrompts           String?  // JSON array of prompts used for each image
+  audioPath             String?
+  videoPath             String?
+  captionData           String?  // JSON: word-level timestamps and styling
+  
+  // YouTube
+  youtubeVideoId        String?
+  youtubeScheduledAt    DateTime?
+  youtubePublishedAt    DateTime?
+  
+  // Metadata
+  sourceType            String   @default("prompt") // "prompt" | "document"
+  sourceDocumentId      String?
+  sourceChunkIndex      Int?
+  errorMessage          String?
+  retryCount            Int      @default(0)
+  
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  generatedAt           DateTime?
+  renderedAt            DateTime?
+  scheduledAt           DateTime?
+  publishedAt           DateTime?
+
+  series                Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  playlist              Playlist? @relation(fields: [playlistId], references: [id], onDelete: SetNull)
+  document              Document? @relation(fields: [sourceDocumentId], references: [id], onDelete: SetNull)
+
+  @@index([seriesId])
+  @@index([playlistId])
+  @@index([state])
+  @@index([sourceDocumentId])
+}
+
+model Document {
+  id                    String   @id @default(cuid())
+  seriesId              String
+  name                  String
+  filePath              String
+  fileType              String   // "pdf" | "docx" | "txt"
+  chunkingStrategy      String   @default("page") // "page" | "section" | "semantic"
+  totalChunks           Int      @default(0)
+  processedChunks       Int      @default(0)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  series                Series   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  episodes              Episode[]
+
+  @@index([seriesId])
+}
+
+model YoutubeChannel {
+  id                    String   @id @default(cuid())
+  channelId             String   @unique
+  channelName           String
+  accessToken           String   // Encrypted
+  refreshToken          String   // Encrypted
+  tokenExpiresAt        DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
+model Job {
+  id                    String   @id @default(cuid())
+  episodeId             String
+  jobType                String   // "script" | "image" | "voice" | "render" | "upload"
+  state                  String   @default("pending") // pending | processing | completed | failed
+  progress               Int      @default(0)
+  errorMessage           String?
+  retryCount             Int      @default(0)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+  completedAt            DateTime?
+
+  @@index([episodeId])
+  @@index([state])
+}
+
+model Config {
+  key                   String   @id
+  value                 String   // Encrypted for sensitive values
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
